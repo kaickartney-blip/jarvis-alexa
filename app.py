@@ -12,17 +12,18 @@ GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
 def perguntar_gemini(texto_usuario):
     if not GEMINI_API_KEY:
         print("Erro: GEMINI_API_KEY nao configurada.", flush=True)
-        return "Desculpe, senhor. Minha chave de acesso à inteligência artificial não está configurada."
+        return "Desculpe, senhor. A chave do Gemini não está configurada por aqui."
 
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
     )
     prompt = (
-        "Você é o Jarvis, um assistente de voz inteligente, educado e direto, "
-        "inspirado no assistente do Homem de Ferro. Responda em português do Brasil, "
-        "de forma clara, natural e objetiva para ser lida em voz alta em até 3 frases curtas, "
-        f"sem usar asteriscos, emojis ou formatação Markdown. Pergunta: {texto_usuario}"
+        "Você é o Jarvis, um assistente de voz inteligente, calmo, direto e natural, "
+        "inspirado no assistente do Homem de Ferro. Responda em português do Brasil "
+        "como uma conversa normal em voz alta, em até 3 frases curtas, sem soar robótico, "
+        "e sem usar asteriscos, emojis ou formatação Markdown. "
+        f"O usuário disse: {texto_usuario}"
     )
     payload = {
         "contents": [{"parts": [{"text": prompt}]}]
@@ -48,7 +49,7 @@ def perguntar_gemini(texto_usuario):
 
         if not resposta.strip():
             print(f"Resposta vazia do Gemini: {dados}", flush=True)
-            return "Desculpe, senhor. Não consegui formular uma resposta agora."
+            return "Não consegui elaborar uma resposta agora, senhor. Pode tentar de novo?"
 
         return resposta.replace("*", "").strip()
 
@@ -73,7 +74,7 @@ def resposta_alexa(texto, encerrar=False):
             "reprompt": {
                 "outputSpeech": {
                     "type": "SSML",
-                    "ssml": formatar_ssml_jarvis("Mais alguma pergunta, senhor?")
+                    "ssml": formatar_ssml_jarvis("Pode falar, senhor.")
                 }
             },
             "shouldEndSession": encerrar
@@ -93,7 +94,7 @@ def alexa_webhook():
     req_type = req.get("type", "")
 
     if req_type == "LaunchRequest":
-        return resposta_alexa("Sistemas online. Em que posso ajudar, senhor?")
+        return resposta_alexa("Sistemas online. Pode falar, senhor.")
 
     if req_type == "IntentRequest":
         intent = req.get("intent", {})
@@ -103,17 +104,20 @@ def alexa_webhook():
             slot_pergunta = intent.get("slots", {}).get("pergunta", {})
             pergunta = (slot_pergunta.get("value") or "").strip()
             if not pergunta:
-                return resposta_alexa("Não consegui ouvir sua pergunta. Pode repetir?")
+                return resposta_alexa("Não peguei o que você disse. Pode repetir?")
             resposta = perguntar_gemini(pergunta)
             return resposta_alexa(resposta)
 
+        if nome_intent == "AMAZON.FallbackIntent":
+            return resposta_alexa("Fala de novo o que você quer saber, senhor.")
+
         if nome_intent in ("AMAZON.StopIntent", "AMAZON.CancelIntent"):
-            return resposta_alexa("Encerrando sistemas. Até logo, senhor.", encerrar=True)
+            return resposta_alexa("Encerrando por aqui. Até mais, senhor.", encerrar=True)
 
         if nome_intent == "AMAZON.HelpIntent":
-            return resposta_alexa("Basta dizer a sua dúvida que eu consulto minha base de dados.")
+            return resposta_alexa("É só falar o que você quer saber que eu respondo.")
 
-    return resposta_alexa("Não entendi o comando, senhor.")
+    return resposta_alexa("Pode repetir, senhor?")
 
 
 if __name__ == "__main__":
