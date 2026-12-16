@@ -5,10 +5,19 @@ from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip()
+
 
 def perguntar_gemini(texto_usuario):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    if not GEMINI_API_KEY:
+        print("Erro: GEMINI_API_KEY nao configurada.", flush=True)
+        return "Desculpe, senhor. Minha chave de acesso à inteligência artificial não está configurada."
+
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    )
     prompt = (
         "Você é o Jarvis, um assistente de voz inteligente, educado e direto, "
         "inspirado no assistente do Homem de Ferro. Responda em português do Brasil, "
@@ -18,17 +27,40 @@ def perguntar_gemini(texto_usuario):
     payload = {
         "contents": [{"parts": [{"text": prompt}]}]
     }
+
     try:
-        r = requests.post(url, json=payload, timeout=8)
+        r = requests.post(url, json=payload, timeout=7)
         dados = r.json()
-        resposta = dados["candidates"][0]["content"]["parts"][0]["text"]
+
+        if r.status_code != 200:
+            msg_erro = dados.get("error", {}).get("message", r.text)
+            print(f"Erro HTTP Gemini ({r.status_code}): {msg_erro}", flush=True)
+            return "Desculpe, senhor. Tive uma falha temporária ao consultar meus servidores."
+
+        candidatos = dados.get("candidates") or []
+        partes = (
+            candidatos[0]
+            .get("content", {})
+            .get("parts", [])
+            if candidatos else []
+        )
+        resposta = partes[0].get("text", "") if partes else ""
+
+        if not resposta.strip():
+            print(f"Resposta vazia do Gemini: {dados}", flush=True)
+            return "Desculpe, senhor. Não consegui formular uma resposta agora."
+
         return resposta.replace("*", "").strip()
-    except Exception:
+
+    except Exception as e:
+        print(f"Excecao ao consultar Gemini: {repr(e)}", flush=True)
         return "Desculpe, senhor. Tive uma falha temporária ao consultar meus servidores."
+
 
 def formatar_ssml_jarvis(texto):
     texto_seguro = html.escape(texto)
     return f'<speak><voice name="Ricardo">{texto_seguro}</voice></speak>'
+
 
 def resposta_alexa(texto, encerrar=False):
     return jsonify({
@@ -48,9 +80,11 @@ def resposta_alexa(texto, encerrar=False):
         }
     })
 
+
 @app.route("/", methods=["GET"])
 def health():
     return "Jarvis online", 200
+
 
 @app.route("/alexa", methods=["POST"])
 def alexa_webhook():
@@ -66,7 +100,8 @@ def alexa_webhook():
         nome_intent = intent.get("name", "")
 
         if nome_intent == "PerguntarJarvisIntent":
-            pergunta = intent.get("slots", {}).get("pergunta", {}).get("value", "")
+            slot_pergunta = intent.get("slots", {}).get("pergunta", {})
+            pergunta = (slot_pergunta.get("value") or "").strip()
             if not pergunta:
                 return resposta_alexa("Não consegui ouvir sua pergunta. Pode repetir?")
             resposta = perguntar_gemini(pergunta)
@@ -76,9 +111,10 @@ def alexa_webhook():
             return resposta_alexa("Encerrando sistemas. Até logo, senhor.", encerrar=True)
 
         if nome_intent == "AMAZON.HelpIntent":
-            return resposta_alexa("Basta dizer pergunte seguido da sua dúvida que eu consulto minha base de dados.")
+            return resposta_alexa("Basta dizer a sua dúvida que eu consulto minha base de dados.")
 
     return resposta_alexa("Não entendi o comando, senhor.")
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
